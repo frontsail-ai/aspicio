@@ -17,8 +17,8 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^26.6.6",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
     "@types/pngjs": "^6.0.5",
     "pngjs": "^7.0.0",
     "typescript": "~7.0.2",

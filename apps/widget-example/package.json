@@ -14,8 +14,8 @@
     "@modelcontextprotocol/ext-apps": "^2.0.4"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^26.6.6",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
     "typescript": "~7.0.2",
     "vite": "catalog:",
     "vite-plus": "catalog:"
