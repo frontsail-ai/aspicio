@@ -99,9 +99,11 @@
           file.
         </li>
         <li>
-          Operational logs. Cloudflare, our infrastructure provider, records standard request
-          metadata (IP address, URL, timestamps). We use those logs for rate limiting and abuse
-          prevention, nothing else, and they expire quickly.
+          Operational data. Amazon Web Services, our infrastructure provider, handles each request
+          and its metadata (IP address, URL, timestamps) in order to deliver it. We keep no access
+          logs of our own. The hosted API holds a caller's IP address in memory for about a minute
+          to enforce its rate limit, and its error logs, which record neither addresses nor drawing
+          URLs, expire after 30 days.
         </li>
       </ul>
 
@@ -114,7 +116,7 @@
 
       <h2>Recipients</h2>
       <ul>
-        <li>Cloudflare operates the infrastructure the hosted services run on.</li>
+        <li>Amazon Web Services operates the infrastructure the hosted services run on.</li>
         <li>
           Google Analytics receives demo-site usage data, but only from visitors who accepted
           analytics. Decline and it receives nothing.
@@ -129,8 +131,8 @@
 
       <h2>Retention</h2>
       <p>
-        We keep no drawings; each request is processed in memory and forgotten. Cloudflare retains
-        its operational logs briefly, per its standard log windows, and then they are gone.
+        We keep no drawings; each request is processed in memory and forgotten. We keep no access
+        logs. Error logs, which hold no addresses or drawing URLs, expire after 30 days.
       </p>
 
       <h2>Your controls</h2>
