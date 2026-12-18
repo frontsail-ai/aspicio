@@ -223,7 +223,7 @@ the paste toast but below the Open dialog and drop overlay, because it is
 persistent rather than modal.
 
 The tag itself loads only on the exact production host
-(`aspicio.frontsail.app`) — never on localhost, Vercel preview aliases, or a
+(`aspicio.frontsail.app`) — never on localhost, another deployment's hostname, or a
 lookalike domain — so dev servers and the Playwright suites never report.
 `?asp_consent_ui=1` renders the banner off-host for review and e2e without ever
 loading the tag.
@@ -332,3 +332,10 @@ value never prompts at all, under the same guard the hash path applies
 
 A hash link wins when both carriers are present, and still loads directly
 with no prompt.
+
+### DEMO-24: A missing path is a 404 with a way back
+
+A path that names no page answers HTTP 404 with a small page that says so
+and links to the viewer, the docs, and the MCP page. The status is real —
+not a 200 carrying an error message — so a crawler drops a dead link
+instead of indexing the error page, and the page itself is marked noindex.
