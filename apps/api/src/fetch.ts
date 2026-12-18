@@ -4,6 +4,13 @@
  */
 
 export const MAX_BYTES = 8 * 1024 * 1024; // reject drawings larger than 8 MB
+/**
+ * The cap on a drawing sent as the request body. Lower than MAX_BYTES because
+ * the hosting platform (AWS Lambda) refuses a request over 6 MB and carries a
+ * binary body base64-encoded, a third larger: about 4.4 MB is the most that
+ * can arrive at all. A fetched `src` is not a request body and keeps 8 MB.
+ */
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 10_000;
 
 export class HttpError extends Error {
@@ -20,8 +27,8 @@ export class HttpError extends Error {
  * The URL parser has already canonicalized numeric IPv4 forms (decimal, octal,
  * hex) to dotted quads, so matching the parsed hostname covers those. DNS
  * rebinding (a public name resolving to a private address) cannot be closed
- * here — Workers offer no resolve-then-pin — so the platform's own egress
- * restrictions are the real backstop for that case.
+ * here — `fetch` offers no resolve-then-pin — so this guard does not cover
+ * that case.
  */
 export function isPrivateHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");

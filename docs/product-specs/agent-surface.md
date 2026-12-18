@@ -48,6 +48,9 @@ else is rejected, never interpolated into the SVG.
 URL or as the raw POST body; `/describe-pdf`, `/render-pdf`,
 `/describe-doc`, and `/render-doc` take the same input forms and guards
 (AGT-16). A missing source, a non-http(s) URL, or an empty body is a 400.
+A drawing sent as the body is capped at 4 MB — the hosting platform cannot
+deliver a larger request — and the 413 names `src` as the way to send a
+larger one, up to the cap of AGT-4.
 
 ### AGT-4: HTTP fetch guards
 
@@ -55,16 +58,21 @@ URL or as the raw POST body; `/describe-pdf`, `/render-pdf`,
 revalidate every redirect hop (bounded hop count), cap payloads at 8 MB —
 checked against the declared length before buffering — and time out (see
 INV-5). The DXF endpoints are rate-limited per client IP; the health and
-index endpoints stay exempt.
+index endpoints stay exempt. The limit is counted per server instance, so
+with several instances running the effective ceiling is a small multiple
+of the stated rate.
 
 ### AGT-5: HTTP error contract
 
 Errors are JSON with meaningful statuses: 400 bad input, 413 too large,
 422 unparseable drawing, 429 rate-limited, 502 upstream fetch failure.
 Messages name the format the endpoint reads: a PDF endpoint never reports
-a problem with a DXF. Unknown routes are 404; a health endpoint reports ok. A 429 may instead
-be emitted by the platform firewall in front of the API, with a
-platform-standard body.
+a problem with a DXF. Unknown routes are 404; a health endpoint reports ok.
+A response the hosting platform cannot carry (over 6 MB — in practice a
+very wide render of a dense drawing) is a 413 that says so and suggests a
+smaller width. An error raised by the platform in front of the API rather
+than by the API itself — its throttle's 429, a request too large to
+deliver, a timeout — carries the platform's own body, not this contract's.
 
 ### AGT-12: The API self-describes via OpenAPI
 

@@ -9,7 +9,7 @@ import type { DrawingParser } from "@aspicio/core";
 import type { ToolFormat } from "@aspicio/agent-tools";
 import { ENDPOINTS, otherFormat, PARSERS, phraseFor, routeOf } from "./endpoints.ts";
 import type { Kind } from "./endpoints.ts";
-import { fetchDrawing, HttpError, MAX_BYTES } from "./fetch.ts";
+import { fetchDrawing, HttpError, MAX_UPLOAD_BYTES } from "./fetch.ts";
 import { handleMcp } from "./mcp.ts";
 import { openapiDocument } from "./openapi.ts";
 
@@ -21,8 +21,13 @@ const MAX_WIDTH = 4000;
  * (WASM) rasterizer stays out of the testable request logic. */
 export type RenderPng = (svg: string, width: number) => Promise<Uint8Array>;
 
-/** Per-caller rate check: true = allowed. Injected (the binding is runtime). */
-export type CheckRateLimit = (key: string) => Promise<boolean>;
+/**
+ * Rate check for the request being handled: true = allowed. Injected, and the
+ * entry point owns the client's identity — only the runtime knows which
+ * source of the caller's address can be trusted (lambda.ts takes it from the
+ * gateway's connection data, never from a header the client could set).
+ */
+export type CheckRateLimit = () => Promise<boolean>;
 
 /** Endpoints that do real work (fetch/parse/rasterize) and get rate-limited. */
 const WORK_ENDPOINTS = new Set<string>([
@@ -80,23 +85,27 @@ function json(data: unknown, status = 200): Response {
  * file.
  */
 const TOO_LARGE = "DXF exceeds the 8 MB limit";
+const UPLOAD_TOO_LARGE =
+  "The upload exceeds the 4 MB limit — send the DXF as a `?src=` URL for up to 8 MB";
 const NO_SOURCE = "provide `?src=<url>` or POST the DXF as the body";
 const UNREADABLE = "could not process the DXF";
 
 /** Resolve the drawing's bytes from a GET `?src=` URL or a POST request body. */
 async function resolveDrawing(req: Request, url: URL, format: ToolFormat): Promise<Uint8Array> {
-  const tooLarge = phraseFor(format, TOO_LARGE);
   if (req.method === "POST") {
+    // An upload has its own, lower cap (see MAX_UPLOAD_BYTES): the answer
+    // names the way around it, because a caller holding a 6 MB file has one.
+    const tooLarge = phraseFor(format, UPLOAD_TOO_LARGE);
     const declared = Number(req.headers.get("content-length"));
-    if (declared > MAX_BYTES) throw new HttpError(413, tooLarge);
+    if (declared > MAX_UPLOAD_BYTES) throw new HttpError(413, tooLarge);
     const buf = new Uint8Array(await req.arrayBuffer());
     if (buf.byteLength === 0) throw new HttpError(400, "empty request body");
-    if (buf.byteLength > MAX_BYTES) throw new HttpError(413, tooLarge);
+    if (buf.byteLength > MAX_UPLOAD_BYTES) throw new HttpError(413, tooLarge);
     return buf;
   }
   const src = url.searchParams.get("src");
   if (!src) throw new HttpError(400, phraseFor(format, NO_SOURCE));
-  return fetchDrawing(src, tooLarge);
+  return fetchDrawing(src, phraseFor(format, TOO_LARGE));
 }
 
 /**
@@ -179,13 +188,10 @@ export async function handleRequest(
     });
 
   try {
-    // Rate-limit only the endpoints that do real work, keyed per client IP
-    // (cf-connecting-ip is set by Cloudflare's edge and can't be spoofed).
-    if (WORK_ENDPOINTS.has(url.pathname) && checkRateLimit) {
-      const key = req.headers.get("cf-connecting-ip") ?? "unknown";
-      if (!(await checkRateLimit(key)))
-        throw new HttpError(429, "rate limit exceeded — try again shortly");
-    }
+    // Rate-limit only the endpoints that do real work. Per client IP — the
+    // entry point binds the check to this request's caller.
+    if (WORK_ENDPOINTS.has(url.pathname) && checkRateLimit && !(await checkRateLimit()))
+      throw new HttpError(429, "rate limit exceeded — try again shortly");
     switch (url.pathname) {
       case "/health":
         return json({ status: "ok" });

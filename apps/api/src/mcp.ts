@@ -26,6 +26,7 @@ import {
 import type { ViewerMeta } from "@aspicio/widget/meta";
 import { z } from "zod";
 import registry from "../../../server.json";
+import { toBase64 } from "./base64.ts";
 import { ENDPOINTS, otherFormat, PARSERS } from "./endpoints.ts";
 import type { Kind } from "./endpoints.ts";
 import { fetchDrawing } from "./fetch.ts";
@@ -50,19 +51,11 @@ async function loadDrawing(source: string): Promise<Uint8Array> {
   return new TextEncoder().encode(source);
 }
 
-/** Chunked encode — String.fromCharCode(...4MB) would blow the arg limit. */
 // Mirrors DrawingSummary (packages/core describe.ts). Declared as the output
 // schema of describe_dxf and view_dxf so models consume results reliably;
 // the contract tests round-trip real summaries through a validating client,
 // so drift from core fails CI.
 const DRAWING_SUMMARY_SHAPE = SHARED_SUMMARY_SHAPE;
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
 
 /** A stateless HTTP link to the same render, for URL sources — chat UIs
  * that drop MCP image blocks from user display can still show a plain
@@ -106,7 +99,7 @@ async function parseFor(
 
 function createServer(renderPng: RenderPng, widgetHtml?: string, origin = ""): McpServer {
   const server = new McpServer(
-    // The Worker deploys from master, not from release tags; the honest
+    // The hosted API deploys from master, not from release tags; the honest
     // version is the registry-pinned one in server.json (bumped pre-tag),
     // which the drift guards already keep coherent. Title and icon ride
     // along so hosts can label the connector properly.

@@ -21,7 +21,7 @@ five incidents.
 - One when the shared MCP tool table lived inside `@aspicio/mcp` and was
   imported as `@aspicio/mcp/tools-meta`. That package has no `exports`
   map and ships `files: ["dist"]`, so `require.resolve` answered
-  `MODULE_NOT_FOUND` while every in-repo build succeeded. The Vercel
+  `MODULE_NOT_FOUND` while every in-repo build succeeded. The
   deploy config for `apps/api` carries no aliases on purpose, so a
   deploy and a test run resolved the same specifier by different routes.
 
