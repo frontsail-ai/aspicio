@@ -15,7 +15,7 @@ MCP server, and installable skills/plugins. Live demo:
 | Rendering          | Three.js WebGL (viewer); resvg WASM/native for headless PNG                                |
 | Parsing            | DXF: dxf-parser + custom entity handlers; PDF: own zero-dependency parser                  |
 | E2E                | Playwright e2e suites: demo + every example app (react/elements/vue/svelte/vanilla/widget) |
-| Hosting / deploy   | Vercel (custom domains on frontsail.app), prebuilt artifacts deployed from GitHub Actions  |
+| Hosting / deploy   | AWS (S3 + CloudFront for the demo, Lambda for the API), deployed from GitHub Actions       |
 | Agent protocol     | MCP (official SDK; stdio + Streamable HTTP) + MCP Apps in-chat viewer                      |
 
 ## Architecture in 30 seconds
