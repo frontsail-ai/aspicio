@@ -1,107 +1,172 @@
-# Deploys the demo and the DXF API to Vercel.
-#   push → master : production deploy + smoke tests against the public aliases
-#   pull_request  : preview deploy; its URL is posted back as a sticky comment
-#                   (preview URLs sit behind Vercel SSO — team eyes only)
+# Deploys the demo and the drawing API to AWS on every push to master, then
+# checks the live hosts.
+#   demo  static files -> S3 bucket behind CloudFront   (aspicio.frontsail.app)
+#   api   one bundle   -> Lambda behind API Gateway     (aspicio-api.frontsail.app)
 #
-# One-time setup:
-#   1. Create the two Vercel projects (aspicio-demo, aspicio-api) — CLI-linked,
-#      no git integration (CI is the only deployer).
-#   2. Add repo secrets: VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID_DEMO,
-#      VERCEL_PROJECT_ID_API. Until they exist this workflow skips itself.
+# The infrastructure is not in this repo. The bucket, the distribution, the
+# function, the gateway, the response headers and the role this job assumes
+# are Terraform in the frontsail-apps repo (infra/catchall/aspicio.tf and
+# aspicio-api.tf; docs/hosting.md there explains the platform).
+#
+# One-time setup: copy `terraform output aspicio` from that stack into this
+# repo's variables — AWS_DEPLOY_ROLE_ARN, AWS_BUCKET, AWS_DISTRIBUTION_ID,
+# AWS_API_FUNCTION. Until they exist this workflow skips itself. No secret is
+# involved: the job trades a GitHub OIDC token for short-lived credentials,
+# and the role trusts this repo's master branch only.
+#
+# There are no preview deploys: a pull request is verified by CI (ci.yml),
+# which runs the e2e suites against the production build.
 name: Deploy
 
 on:
   push:
     branches: [master]
-  pull_request:
-
-# Supersede in-flight deploys for the same branch/PR.
-concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_dispatch:
 
 permissions:
+  id-token: write # OIDC
   contents: read
-  pull-requests: write # comment the preview URL on PRs
-  issues: write # PR comments go through the issues API
 
 jobs:
   deploy:
     name: Deploy ${{ matrix.target }}
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
     runs-on: ubuntu-latest
-    # Fork PRs can't read secrets — the token check below skips them cleanly.
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+    # Deploys queue per target; a running deploy is never interrupted.
+    concurrency:
+      group: deploy-${{ matrix.target }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
         include:
           - target: demo
             build: bunx vp run @aspicio/demo#build
-            dir: apps/demo/dist
-            project_secret: VERCEL_PROJECT_ID_DEMO
-            alias: aspicio-demo.vercel.app
-            marker: aspicio-preview
-            label: "🚀 **Preview deployed**"
           - target: api
             build: >-
               bunx vp run -F @aspicio/core -F @aspicio/widget build &&
-              bunx vp run @aspicio/api#build:vercel
-            dir: apps/api/vercel-dist
-            project_secret: VERCEL_PROJECT_ID_API
-            alias: aspicio-api.vercel.app
-            marker: aspicio-api-preview
-            label: "🛠️ **API preview deployed**"
+              bunx vp run @aspicio/api#build:lambda
     steps:
-      - name: Note skip when Vercel secrets are absent
-        if: env.VERCEL_TOKEN == ''
-        run: echo "VERCEL_TOKEN not configured — skipping Vercel deploy."
-
       # Full history: the sitemap's per-page <lastmod> comes from the last
       # commit that touched each page (see apps/demo/vite.config.ts). A
       # shallow clone would ship the entries without dates.
       - uses: actions/checkout@v7
-        if: env.VERCEL_TOKEN != ''
         with:
           fetch-depth: 0
 
       - uses: oven-sh/setup-bun@v2
-        if: env.VERCEL_TOKEN != ''
         with:
           bun-version: 1.4.5
 
       - uses: actions/setup-node@v7
-        if: env.VERCEL_TOKEN != ''
         with:
           node-version: 24
           package-manager-cache: false
 
       - name: Install dependencies
-        if: env.VERCEL_TOKEN != ''
         run: bun install --frozen-lockfile
 
       - name: Build
-        if: env.VERCEL_TOKEN != ''
         run: ${{ matrix.build }}
 
-      - name: Deploy to Vercel
-        if: env.VERCEL_TOKEN != ''
-        id: deploy
-        env:
-          VERCEL_PROJECT_ID: ${{ secrets[matrix.project_secret] }}
-          PROD_FLAG: ${{ github.event_name == 'push' && '--prod' || '' }}
-        run: |
-          URL=$(bunx vercel deploy $PROD_FLAG --yes --cwd "${{ matrix.dir }}" --token "$VERCEL_TOKEN")
-          echo "Deployed: $URL"
-          echo "url=$URL" >> "$GITHUB_OUTPUT"
+      - name: Assume the deploy role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
 
-      # Production smoke runs against the public alias — deployment-scoped
-      # URLs (and previews) sit behind Vercel Authentication.
-      - name: Smoke test (api)
-        if: env.VERCEL_TOKEN != '' && matrix.target == 'api' && github.event_name == 'push'
+      # --- demo --------------------------------------------------------------
+
+      # Two passes, because the two kinds of file want opposite caching:
+      #   assets/  content-hashed names, so a year and `immutable`
+      #   the rest pages, robots.txt, samples: `no-cache`, i.e. the browser
+      #            may keep a copy but revalidates it on every visit. Without
+      #            it a browser can hold an old index.html that points at
+      #            assets the next deploy deleted.
+      # The second pass excludes assets/, so its --delete leaves the first
+      # pass's files alone.
+      - name: Sync the demo
+        if: matrix.target == 'demo'
+        env:
+          BUCKET: ${{ vars.AWS_BUCKET }}
         run: |
-          URL="https://${{ matrix.alias }}"
+          aws s3 sync apps/demo/dist/assets "s3://$BUCKET/assets" --delete \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync apps/demo/dist "s3://$BUCKET" --delete \
+            --exclude "assets/*" \
+            --cache-control "no-cache"
+
+      # Wait for the invalidation: the smoke test below must see this deploy,
+      # not the edge's copy of the last one.
+      - name: Invalidate the CDN
+        if: matrix.target == 'demo'
+        env:
+          DISTRIBUTION: ${{ vars.AWS_DISTRIBUTION_ID }}
+        run: |
+          ID=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" \
+            --paths '/*' --query 'Invalidation.Id' --output text)
+          aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION" --id "$ID"
+
+      # Against the real host, on purpose: the headers, the trailing-slash
+      # redirect and the 404 are the CDN's doing, so only the live site can
+      # show they are right.
+      - name: Smoke test (demo)
+        if: matrix.target == 'demo'
+        run: |
+          URL="https://aspicio.frontsail.app"
+          curl -sf "$URL/" | grep -qi "aspicio"
+          curl -sf "$URL/" | grep -q 'name="description"'
+          curl -sf "$URL/llms.txt" | grep -q "Aspicio"
+          curl -sf "$URL/robots.txt" | grep -q "Sitemap:"
+          curl -sf "$URL/sitemap.xml" | grep -q "<urlset"
+          curl -sf "$URL/mcp/" | grep -q "describe_dxf"
+          curl -sf "$URL/docs/" | grep -q "@aspicio/core"
+          curl -sI "$URL/privacy" | grep -qi "^location: .*/privacy/"
+          ASSET=$(curl -sf "$URL/" | grep -o 'assets/[^"]*\.js' | head -1)
+          curl -sfI "$URL/$ASSET" | grep -qi "^cache-control:.*immutable"
+          HEADERS=$(curl -sfI "$URL/")
+          echo "$HEADERS" | grep -qi "^content-security-policy:.*frame-ancestors 'self'"
+          echo "$HEADERS" | grep -qi "^x-content-type-options: nosniff"
+          # Production must stay indexable.
+          if echo "$HEADERS" | grep -qi "^x-robots-tag:.*noindex"; then
+            echo "The live site ships X-Robots-Tag: noindex"; exit 1
+          fi
+          STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$URL/no-such-page/")
+          test "$STATUS" = "404"
+          echo "Demo smoke passed."
+
+      # --- api ---------------------------------------------------------------
+
+      # Native resvg cannot be bundled, so its binary is installed next to the
+      # bundle — for the function's platform (Linux, arm64, glibc), whatever
+      # this runner is. bun also fetches the musl build; Lambda never loads it.
+      - name: Package the function
+        if: matrix.target == 'api'
+        working-directory: apps/api/lambda-dist
+        run: |
+          bun install --os=linux --cpu=arm64
+          rm -rf node_modules/@resvg/resvg-js-linux-arm64-musl
+          test -d node_modules/@resvg/resvg-js-linux-arm64-gnu
+          zip -qr ../lambda.zip . -x bun.lock
+          ls -l ../lambda.zip
+
+      - name: Ship the function code
+        if: matrix.target == 'api'
+        env:
+          FUNCTION: ${{ vars.AWS_API_FUNCTION }}
+        run: |
+          aws lambda update-function-code --function-name "$FUNCTION" \
+            --zip-file fileb://apps/api/lambda.zip --query 'CodeSha256' --output text
+          aws lambda wait function-updated --function-name "$FUNCTION"
+
+      # The renders are the point: they run the real function, behind the
+      # real gateway, with the native rasterizer — the three things no unit
+      # test here can stand in for.
+      - name: Smoke test (api)
+        if: matrix.target == 'api'
+        run: |
+          URL="https://aspicio-api.frontsail.app"
+          PNG="89504e470d0a1a0a"
           curl -sf "$URL/health" | grep -q '"status": *"ok"'
           curl -sf "$URL/openapi.json" | grep -q '"openapi"'
           curl -sf -X POST "$URL/mcp" \
@@ -109,60 +174,11 @@ jobs:
             -H "accept: application/json, text/event-stream" \
             -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
             | grep -q '"aspicio"'
+          curl -sf -X POST "$URL/describe" --data-binary @apps/demo/public/sample.dxf \
+            | grep -q '"format": *"dxf"'
+          curl -sf -X POST "$URL/render" --data-binary @apps/demo/public/sample.dxf -o dxf.png
+          test "$(head -c 8 dxf.png | xxd -p)" = "$PNG"
+          curl -sf -X POST "$URL/render-pdf" -H "content-type: application/pdf" \
+            --data-binary @apps/demo/public/sample.pdf -o pdf.png
+          test "$(head -c 8 pdf.png | xxd -p)" = "$PNG"
           echo "API smoke passed."
-
-      - name: Smoke test (demo)
-        if: env.VERCEL_TOKEN != '' && matrix.target == 'demo' && github.event_name == 'push'
-        run: |
-          URL="https://${{ matrix.alias }}"
-          curl -sf "$URL/" | grep -qi "aspicio"
-          curl -sf "$URL/llms.txt" | grep -q "Aspicio"
-          # Crawlability + hosting config (vercel.json is read from the static
-          # deploy root — these fail loudly if Vercel ever stops honoring it).
-          curl -sf "$URL/robots.txt" | grep -q "Sitemap:"
-          curl -sf "$URL/sitemap.xml" | grep -q "<urlset"
-          curl -sf "$URL/" | grep -q 'name="description"'
-          ASSET=$(curl -sf "$URL/" | grep -o 'assets/[^"]*\.js' | head -1)
-          curl -sfI "$URL/$ASSET" | grep -qi "immutable"
-          curl -sI "$URL/privacy" | grep -qi "^location: .*/privacy/"
-          curl -sf "$URL/mcp/" | grep -q "describe_dxf"
-          curl -sf "$URL/docs/" | grep -q "@aspicio/core"
-          echo "Demo smoke passed."
-
-      # Post (and keep updating) one sticky PR comment per target.
-      - name: Comment the preview URL on the PR
-        if: env.VERCEL_TOKEN != '' && github.event_name == 'pull_request'
-        uses: actions/github-script@v9
-        env:
-          MARKER: ${{ matrix.marker }}
-          LABEL: ${{ matrix.label }}
-          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
-        with:
-          script: |
-            const marker = `<!-- ${process.env.MARKER} -->`;
-            const sha = context.sha.slice(0, 7);
-            const url = process.env.DEPLOY_URL;
-            const body = url
-              ? `${marker}\n${process.env.LABEL} for \`${sha}\`: ${url} (Vercel login required)`
-              : `${marker}\n⚠️ Preview deployed for \`${sha}\`, but no URL was captured.`;
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-            });
-            const existing = comments.find((c) => c.body?.includes(marker));
-            if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body,
-              });
-            }

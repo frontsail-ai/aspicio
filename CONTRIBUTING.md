@@ -65,11 +65,13 @@ new logic ships with unit tests (INV-7).
 
 CI runs the same gates on every PR, plus a smoke suite against the
 production build ([ci.yml](.github/workflows/ci.yml)). Pushes to `master`
-deploy the demo and the drawing API to Vercel (the canonical
+deploy the demo and the drawing API to AWS (the canonical
 aspicio.frontsail.app / aspicio-api.frontsail.app hosts, smoke-tested
-post-deploy); every PR gets a preview deploy with its URL posted back
-as a comment (behind Vercel SSO)
-([deploy.yml](.github/workflows/deploy.yml)).
+post-deploy) ([deploy.yml](.github/workflows/deploy.yml)). There are no
+preview deploys: a PR is verified by CI alone. The hosting itself —
+buckets, CDN, the API's function and gateway, response headers — is
+Terraform in the private `frontsail-apps` repo, so a change to the demo's
+response headers or to the API's limits is made there.
 
 ## Adding entity support
 
