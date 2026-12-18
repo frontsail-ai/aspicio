@@ -24,7 +24,7 @@ const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 /** Workspace roots that hold first-party source. */
 const AREAS = ["packages", "apps", "tools"];
 
-const SKIP_DIRS = new Set(["node_modules", "dist", "vercel-dist", "fixtures", ".git", "e2e"]);
+const SKIP_DIRS = new Set(["node_modules", "dist", "lambda-dist", "fixtures", ".git", "e2e"]);
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -70,7 +70,7 @@ const IMPORT_RE = /(?:from|import)\s*\(?\s*["'](@aspicio\/[^"']+)["']/g;
  * target package's own `exports` map sanctions.
  *
  * A tsconfig path and a vite alias make an unexported subpath work in-repo and
- * nowhere else. Worse, they make it work *inconsistently*: `apps/api`'s Vercel
+ * nowhere else. Worse, they make it work *inconsistently*: `apps/api`'s deploy
  * config deliberately carries no aliases, so a deploy resolves the same
  * specifier by a different route than `vp test` does. The exports map is the
  * one declaration every route agrees on, so it is the one this gate reads.

@@ -1,6 +1,6 @@
 // Local dev server (`vp run dev`) — serves the same platform-free handler
-// the Vercel deploy uses, with native resvg. No rate limiting locally (same
-// as the deployed entries: the platform owns that). Build the widget first
+// the Lambda deploy uses (lambda.ts), with native resvg. No rate limiting
+// locally: that is the deployed entry's to wire. Build the widget first
 // if you need view_dxf's viewer resource:
 //   vp run -F @aspicio/core -F @aspicio/widget build
 import { existsSync, readFileSync } from "node:fs";

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun run src/dev.ts",
-    "build:vercel": "vp build --config vite.vercel.config.ts",
+    "build:lambda": "vp build --config vite.lambda.config.ts",
     "check": "tsc --noEmit",
     "test": "vp test"
   },

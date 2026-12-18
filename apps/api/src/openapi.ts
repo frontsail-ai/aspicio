@@ -91,7 +91,8 @@ export const openapi = {
       post: {
         operationId: "describeDxfUpload",
         summary: "Describe an uploaded DXF drawing",
-        description: "Same as GET /describe, but the DXF file is the request body.",
+        description:
+          "Same as GET /describe, but the DXF file is the request body. Uploads are limited to 4 MB.",
         parameters: [{ $ref: "#/components/parameters/space" }],
         requestBody: {
           required: true,
@@ -105,7 +106,9 @@ export const openapi = {
             },
           },
           "400": errorResponse("Empty request body, or unknown space"),
-          "413": errorResponse("DXF exceeds the 8 MB limit"),
+          "413": errorResponse(
+            "The upload exceeds the 4 MB limit (send the DXF as a `src` URL for up to 8 MB)",
+          ),
           "422": errorResponse("The file could not be parsed as DXF"),
           "429": errorResponse("Rate limit exceeded (per client IP)"),
         },
@@ -142,7 +145,9 @@ export const openapi = {
           },
           "307": WRONG_FORMAT_REDIRECT,
           "400": errorResponse("Bad input (src, space, format, or bg invalid)"),
-          "413": errorResponse("DXF exceeds the 8 MB limit"),
+          "413": errorResponse(
+            "DXF exceeds the 8 MB limit, or the rendered image exceeds the 6 MB response limit (request a smaller width)",
+          ),
           "422": errorResponse("The file could not be parsed as DXF"),
           "429": errorResponse("Rate limit exceeded (per client IP)"),
           "502": errorResponse("Fetching the src URL failed"),
@@ -151,7 +156,8 @@ export const openapi = {
       post: {
         operationId: "renderDxfUpload",
         summary: "Render an uploaded DXF drawing to an image",
-        description: "Same as GET /render, but the DXF file is the request body.",
+        description:
+          "Same as GET /render, but the DXF file is the request body. Uploads are limited to 4 MB.",
         parameters: [
           { $ref: "#/components/parameters/space" },
           { $ref: "#/components/parameters/format" },
@@ -171,7 +177,9 @@ export const openapi = {
             },
           },
           "400": errorResponse("Bad input (space, format or bg invalid, empty body)"),
-          "413": errorResponse("DXF exceeds the 8 MB limit"),
+          "413": errorResponse(
+            "The upload exceeds the 4 MB limit (send the DXF as a `src` URL for up to 8 MB), or the rendered image exceeds the 6 MB response limit (request a smaller width)",
+          ),
           "422": errorResponse("The file could not be parsed as DXF"),
           "429": errorResponse("Rate limit exceeded (per client IP)"),
         },

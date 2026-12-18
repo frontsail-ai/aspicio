@@ -209,16 +209,46 @@ test("rate limiting: denied callers get 429, allowed pass, health is exempt", as
   expect((await handleRequest(get("/health"), noPng, denyAll)).status).toBe(200);
   expect((await handleRequest(get("/"), noPng, denyAll)).status).toBe(200);
 
-  // An allowing limiter is invisible, and receives the client IP as the key.
-  let seenKey = "";
-  const allow = async (key: string): Promise<boolean> => ((seenKey = key), true);
+  // An allowing limiter is invisible, and is asked once per working request.
+  // It takes no key: the entry point binds it to the caller (lambda.ts), so a
+  // header the client controls can never choose whose budget is spent.
+  let asked = 0;
+  const allow = async (): Promise<boolean> => ((asked += 1), true);
   const req = new Request("http://api.test/describe", {
     method: "POST",
     body: SAMPLE,
-    headers: { "cf-connecting-ip": "203.0.113.9" },
+    headers: { "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": "203.0.113.9" },
   });
   expect((await handleRequest(req, noPng, allow)).status).toBe(200);
-  expect(seenKey).toBe("203.0.113.9");
+  expect(asked).toBe(1);
+  await handleRequest(get("/health"), noPng, allow);
+  expect(asked).toBe(1);
+});
+
+test("an upload over 4 MB is a 413 that names the way around it (AGT-3)", async () => {
+  // The hosting platform cannot deliver a larger body, so the API says so
+  // itself — and in the endpoint's own format, like every other error.
+  const big = new Uint8Array(4 * 1024 * 1024 + 1);
+  const dxf = await handleRequest(post("/describe", big), noPng);
+  expect(dxf.status).toBe(413);
+  const dxfError = ((await dxf.json()) as { error: string }).error;
+  expect(dxfError).toContain("4 MB");
+  expect(dxfError).toContain("send the DXF as a `?src=` URL");
+
+  const pdf = await handleRequest(post("/render-pdf", big), noPng);
+  expect(pdf.status).toBe(413);
+  expect(((await pdf.json()) as { error: string }).error).toContain("send the PDF as a `?src=`");
+
+  const doc = await handleRequest(post("/describe-doc", big), noPng);
+  expect(((await doc.json()) as { error: string }).error).toContain("send the drawing as a");
+
+  // A declared length over the cap is refused before the body is read.
+  const declared = new Request("http://api.test/describe", {
+    method: "POST",
+    body: SAMPLE,
+    headers: { "content-length": String(5 * 1024 * 1024) },
+  });
+  expect((await handleRequest(declared, noPng)).status).toBe(413);
 });
 
 test("429 responses carry a Retry-After header", async () => {

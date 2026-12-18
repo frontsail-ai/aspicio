@@ -1,10 +1,10 @@
 # @aspicio/api
 
-A serverless HTTP API (deployed on Vercel) exposing Aspicio's headless
+A serverless HTTP API (deployed on AWS Lambda) exposing Aspicio's headless
 drawing pipeline — structured facts and rendered images for agents,
 scripts, and integrations. Reads DXF and the vector content of PDF. No
 browser, no WebGL: parsing and SVG generation are pure JS, and PNG
-rasterizes the SVG with resvg (WASM) inside the function.
+rasterizes the SVG with native resvg inside the function.
 
 ## Endpoints
 
@@ -42,12 +42,18 @@ curl -X POST --data-binary @plan.dxf "https://aspicio-api.frontsail.app/render?f
 - `src` must be http(s); loopback, private-range IPv4, and IPv6
   local/unique-local addresses are refused — **on every redirect hop**
   (redirects are followed manually, max 5)
-- 8 MB payload cap (checked against `content-length` before buffering, and
-  again after), 10 s fetch timeout
+- 8 MB cap on a fetched `src` (checked against `content-length` before
+  buffering, and again after), 10 s fetch timeout
+- 4 MB cap on a drawing sent as the request body: the hosting platform
+  cannot deliver a larger request. The 413 says to send it as `src` instead
+- A response over the platform's 6 MB limit — in practice a very wide PNG
+  of a dense drawing — is a 413 that suggests a smaller `width`
 - `bg` is whitelisted to hex colors so query input can't break out of the
   SVG attribute it lands in
 - The drawing endpoints and `/mcp` are rate-limited per client IP
-  (60/min); `/health` and `/` stay exempt
+  (60/min, counted per function instance); `/health` and `/` stay exempt.
+  The gateway in front also throttles the API as a whole and answers 429
+  itself, with its own body
 - Errors are JSON with meaningful statuses: 400 (bad input), 413 (too
   large), 422 (unparseable drawing), 429 (rate-limited), 502 (upstream fetch
   failed)
@@ -60,11 +66,26 @@ bunx vp run dev          # local server on :8788 (native resvg; build the
                          # widget first for the view_dxf viewer resource)
 bunx vp test             # unit tests (rasterizer injected — the full
                          # contract suite runs the real handler in-memory)
-bunx vp run build:vercel # package the deployable bundle into vercel-dist/
+bunx vp run build:lambda # package the deployable bundle into lambda-dist/
 ```
 
 The request logic lives in `src/handler.ts`, pure except for an injected
-`RenderPng` — `src/vercel.ts` wires the native resvg rasterizer and the
-built widget. CI deploys the prebuilt bundle to Vercel on every master
-push (`.github/workflows/deploy.yml`); production answers at
-https://aspicio-api.frontsail.app.
+`RenderPng` and rate check. `src/lambda.ts` is the deployed entry: it wires
+the native resvg rasterizer, the built widget and the per-client limiter
+(`src/rate-limit.ts`), and `src/lambda-adapter.ts` translates API Gateway's
+events to and from the web `Request`/`Response` the handler speaks. CI
+deploys the prebuilt bundle to the Lambda function on every master push
+(`.github/workflows/deploy.yml`); production answers at
+https://aspicio-api.frontsail.app. The function, its gateway and their
+limits are Terraform in the private `frontsail-apps` repo.
+
+To run the packaged function locally the way Lambda runs it:
+
+```bash
+bunx vp run -F @aspicio/core -F @aspicio/widget build && bunx vp run build:lambda
+(cd lambda-dist && bun install --os=linux --cpu=arm64)
+docker run --rm -p 9000:8080 -v "$PWD/lambda-dist:/var/task:ro" \
+  public.ecr.aws/lambda/nodejs:24 index.handler
+# then POST an API Gateway (payload 2.0) event to
+# http://localhost:9000/2015-03-31/functions/function/invocations
+```
