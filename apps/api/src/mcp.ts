@@ -332,6 +332,31 @@ export async function handleMcp(
   renderPng: RenderPng,
   widgetHtml?: string,
 ): Promise<Response> {
+  // GET asks for the protocol's optional server-to-client event stream. This
+  // server is stateless — each request gets a fresh server — so it never has
+  // a message to push, and the stream the SDK would open here stays open
+  // forever, carrying nothing but keep-alives. On a host that must finish a
+  // response before sending it (Lambda) that is a request which never
+  // completes. 405 is the protocol's own answer for "no stream offered at
+  // this endpoint" — the SDK's stateless example gives the same — and
+  // clients take it silently.
+  if (req.method === "GET")
+    return new Response(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        error: { code: -32000, message: "Method not allowed: this server offers no event stream" },
+        id: null,
+      }),
+      {
+        status: 405,
+        headers: {
+          allow: "POST, DELETE",
+          "content-type": "application/json",
+          "access-control-allow-origin": "*",
+        },
+      },
+    );
+
   const server = createServer(renderPng, widgetHtml, new URL(req.url).origin);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,

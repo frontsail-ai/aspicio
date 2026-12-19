@@ -130,6 +130,10 @@ inline text (no file paths on a hosted server). Web clients that support
 remote MCP connectors can use it with no local install. The rate limit
 counts protocol messages (each initialize/list/call is one request), so a
 chatty session consumes the per-IP budget faster than plain HTTP calls.
+The server offers no server-to-client event stream: being stateless, it
+has no message to push, so the GET that asks for one is answered 405, the
+protocol's answer for exactly that. That GET counts against the rate limit
+like any other protocol message.
 
 ### AGT-14: In-chat viewer widget
 

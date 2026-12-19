@@ -136,3 +136,17 @@ test("the limit is measured on the serialized result, not the body length", asyn
   expect(ok.statusCode).toBe(200);
   expect(ok.body.length).toBe(fine.length);
 });
+
+test("an event stream is refused, not read: it has no end to wait for", async () => {
+  // The body below never closes. Reading it to the end is the bug that
+  // crashed production; the adapter must answer without doing so.
+  let cancelled = false;
+  const endless = new ReadableStream({ start() {}, cancel: () => void (cancelled = true) });
+  const result = await toResult(
+    new Response(endless, { headers: { "content-type": "text/event-stream" } }),
+  );
+  expect(result.statusCode).toBe(501);
+  expect(JSON.parse(result.body)).toEqual({ error: "this host cannot serve a streamed response" });
+  // The stream is released, not left dangling.
+  expect(cancelled).toBe(true);
+});

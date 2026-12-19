@@ -50,6 +50,8 @@ curl -X POST --data-binary @plan.dxf "https://aspicio-api.frontsail.app/render?f
   of a dense drawing — is a 413 that suggests a smaller `width`
 - `bg` is whitelisted to hex colors so query input can't break out of the
   SVG attribute it lands in
+- `GET /mcp` is a 405: the server is stateless and offers no event
+  stream, which is what that request asks for
 - The drawing endpoints and `/mcp` are rate-limited per client IP
   (60/min, counted per function instance); `/health` and `/` stay exempt.
   The gateway in front also throttles the API as a whole and answers 429
