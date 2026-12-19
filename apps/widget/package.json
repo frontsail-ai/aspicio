@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@aspicio/core": "workspace:*",
-    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/ext-apps": "^2.1.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "three": "^0.187.0"
   },

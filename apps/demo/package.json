@@ -12,13 +12,13 @@
   },
   "dependencies": {
     "@aspicio/core": "workspace:*",
-    "@fontsource/ibm-plex-mono": "^5.3.0",
-    "@fontsource/ibm-plex-sans": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@types/node": "^26.6.6",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
     "@types/pngjs": "^6.0.5",
     "pngjs": "^7.0.0",
     "typescript": "~7.0.2",
