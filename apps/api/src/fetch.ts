@@ -22,13 +22,40 @@ export class HttpError extends Error {
   }
 }
 
+/** What a refused address is answered with, by name or by resolution. */
+export const REFUSED_ADDRESS = "refusing to fetch a private or loopback address";
+/** Marks the error a connector raises when a name resolves to a local address. */
+export const REFUSED_ADDRESS_CODE = "ELOCALADDRESS";
+
 /**
- * Best-effort block of loopback / link-local / private hosts (SSRF guard).
- * The URL parser has already canonicalized numeric IPv4 forms (decimal, octal,
- * hex) to dotted quads, so matching the parsed hostname covers those. DNS
- * rebinding (a public name resolving to a private address) cannot be closed
- * here — `fetch` offers no resolve-then-pin — so this guard does not cover
- * that case.
+ * How a guarded fetch reaches the network. The default is the platform's
+ * `fetch`, which can only be guarded by the host as written. An entry point
+ * on a runtime that can do better passes its own (pinned-fetch.ts, on Node),
+ * so the address the name resolves to is checked as well.
+ */
+export type FetchUrl = (
+  url: string,
+  init: { signal: AbortSignal; redirect: "manual" },
+) => Promise<FetchedResponse>;
+
+/** The part of a `Response` the guard reads — any fetch implementation's fits. */
+export interface FetchedResponse {
+  status: number;
+  ok: boolean;
+  headers: { get(name: string): string | null };
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+/**
+ * Is this a loopback / link-local / private address? The one definition of
+ * "local" for the SSRF guard: applied to a URL's host as written, and to
+ * every address a name resolves to (pinned-fetch.ts). The URL parser has
+ * already canonicalized numeric IPv4 forms (decimal, octal, hex) to dotted
+ * quads, so matching the parsed hostname covers those.
+ *
+ * Checking the written host alone is not a guard: a public name can resolve
+ * to 127.0.0.1. That half is the connector's job, because only it sees the
+ * address that is actually connected to.
  */
 export function isPrivateHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -48,8 +75,18 @@ export function isPrivateHost(hostname: string): boolean {
     a === 0 ||
     (a === 192 && b === 168) ||
     (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31)
+    (a === 172 && b >= 16 && b <= 31) ||
+    // 100.64.0.0/10, the shared address space carriers and clouds use inside.
+    (a === 100 && b >= 64 && b <= 127)
   );
+}
+
+/** Did a connector refuse this fetch because the name resolved locally? The
+ *  refusal arrives wrapped — `fetch` reports "fetch failed" with a cause. */
+function isRefusedAddress(err: unknown): boolean {
+  for (let e = err as { code?: unknown; cause?: unknown } | undefined; e; e = e.cause as typeof e)
+    if (e.code === REFUSED_ADDRESS_CODE) return true;
+  return false;
 }
 
 const MAX_REDIRECTS = 5;
@@ -65,8 +102,7 @@ function validateSrcUrl(src: string, base?: URL): URL {
   }
   if (url.protocol !== "http:" && url.protocol !== "https:")
     throw new HttpError(400, "`src` must be an http(s) URL");
-  if (isPrivateHost(url.hostname))
-    throw new HttpError(400, "refusing to fetch a private or loopback address");
+  if (isPrivateHost(url.hostname)) throw new HttpError(400, REFUSED_ADDRESS);
   return url;
 }
 
@@ -79,6 +115,7 @@ function validateSrcUrl(src: string, base?: URL): URL {
 export async function fetchDrawing(
   src: string,
   tooLarge = "The drawing exceeds the 8 MB limit",
+  fetchUrl: FetchUrl = fetch,
 ): Promise<Uint8Array> {
   let url = validateSrcUrl(src);
 
@@ -88,7 +125,7 @@ export async function fetchDrawing(
     // Follow redirects manually so every hop passes the SSRF guard — a public
     // URL redirecting to a private address must be rejected, not followed.
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const res = await fetch(url.toString(), { signal: controller.signal, redirect: "manual" });
+      const res = await fetchUrl(url.toString(), { signal: controller.signal, redirect: "manual" });
       if (REDIRECT_STATUSES.has(res.status)) {
         const location = res.headers.get("location");
         if (!location) throw new HttpError(502, `redirect from ${url} without a location`);
@@ -105,6 +142,9 @@ export async function fetchDrawing(
     throw new HttpError(502, "too many redirects");
   } catch (err) {
     if (err instanceof HttpError) throw err;
+    // A name that resolved to a local address gets the same answer as a
+    // local address written out — and nothing about what was behind it.
+    if (isRefusedAddress(err)) throw new HttpError(400, REFUSED_ADDRESS);
     throw new HttpError(502, `failed to fetch ${url}: ${(err as Error).message}`);
   } finally {
     clearTimeout(timer);

@@ -63,7 +63,9 @@ this server plus usage skills into Claude Code and Codex.
 URL sources are fetched with a private-host guard (loopback, RFC1918,
 IPv6 local ranges — revalidated on every redirect hop) and an 8 MB cap, so
 a model acting on untrusted input can't turn the server into a
-LAN/localhost probe.
+LAN/localhost probe. The guard judges a host by the address its name
+resolves to, not only by how it is written, and connects to the address
+it checked — a public name that points at `127.0.0.1` is refused too.
 
 ## Notes
 

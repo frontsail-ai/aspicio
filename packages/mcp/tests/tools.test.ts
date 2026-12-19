@@ -79,33 +79,32 @@ test("URL sources are guarded: private hosts, redirect hops, and the size cap", 
     await expect(loadDrawing(url)).rejects.toThrow(/private or loopback/);
   }
 
-  const realFetch = globalThis.fetch;
-  try {
-    // Happy path: fetched bytes parse.
-    globalThis.fetch = (async () => new Response(DXF)) as typeof fetch;
-    expect((await describeDxf(await loadDrawing("https://example.com/a.dxf"))).entityCount).toBe(2);
+  // The network is a stub from here on: `loadDrawing` takes its connector.
+  const answering = (response: () => Response) => async () => response();
 
-    // A public URL redirecting to a private address is refused at the hop.
-    globalThis.fetch = (async () =>
-      new Response(null, {
-        status: 302,
-        headers: { location: "http://169.254.169.254/m" },
-      })) as typeof fetch;
-    await expect(loadDrawing("https://example.com/a.dxf")).rejects.toThrow(/private or loopback/);
+  // Happy path: fetched bytes parse.
+  const ok = answering(() => new Response(DXF));
+  expect((await describeDxf(await loadDrawing("https://example.com/a.dxf", ok))).entityCount).toBe(
+    2,
+  );
 
-    // Oversized content-length is rejected before buffering.
-    globalThis.fetch = (async () =>
-      new Response("x", {
-        headers: { "content-length": String(9 * 1024 * 1024) },
-      })) as typeof fetch;
-    await expect(loadDrawing("https://example.com/a.dxf")).rejects.toThrow(/8 MB/);
+  // A public URL redirecting to a private address is refused at the hop.
+  const toPrivate = answering(
+    () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/m" } }),
+  );
+  await expect(loadDrawing("https://example.com/a.dxf", toPrivate)).rejects.toThrow(
+    /private or loopback/,
+  );
 
-    // Upstream failure surfaces as a clear error.
-    globalThis.fetch = (async () => new Response("nope", { status: 404 })) as typeof fetch;
-    await expect(loadDrawing("https://example.com/a.dxf")).rejects.toThrow(/HTTP 404/);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
+  // Oversized content-length is rejected before buffering.
+  const oversized = answering(
+    () => new Response("x", { headers: { "content-length": String(9 * 1024 * 1024) } }),
+  );
+  await expect(loadDrawing("https://example.com/a.dxf", oversized)).rejects.toThrow(/8 MB/);
+
+  // Upstream failure surfaces as a clear error.
+  const missing = answering(() => new Response("nope", { status: 404 }));
+  await expect(loadDrawing("https://example.com/a.dxf", missing)).rejects.toThrow(/HTTP 404/);
 });
 
 /* ---------- spaces (AGT-1, AGT-2) ---------- */

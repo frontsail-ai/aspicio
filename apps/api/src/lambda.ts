@@ -16,6 +16,7 @@ import { Resvg } from "@resvg/resvg-js";
 import widgetHtml from "../../widget/dist/widget.html?raw";
 import { handleRequest, type RenderPng } from "./handler.ts";
 import { type GatewayEvent, type GatewayResult, toRequest, toResult } from "./lambda-adapter.ts";
+import { pinnedFetch } from "./pinned-fetch.ts";
 import { createRateLimiter } from "./rate-limit.ts";
 
 const renderPng: RenderPng = async (svg, width) =>
@@ -34,6 +35,8 @@ export async function handler(event: GatewayEvent): Promise<GatewayResult> {
     renderPng,
     async () => limiter.allow(client),
     widgetHtml,
+    // `src` URLs connect only to addresses the SSRF guard has checked.
+    pinnedFetch,
   );
   return toResult(response);
 }
