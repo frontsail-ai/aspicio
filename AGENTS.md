@@ -141,7 +141,17 @@ docs/             architecture, guidelines, product specs, releasing
   the cookie that appears), not on the payload we constructed. The cost of
   reaching the real thing when it is awkward — here a production-only host
   gate, plus `.app` being HSTS-preloaded — is lower than the cost of not
-  knowing: see `apps/demo/e2e/analytics-tag.spec.ts`.
+  knowing: see `apps/demo/e2e/analytics-tag.spec.ts`. The same rule, a
+  protocol this time: the move to Lambda was checked with hand-written
+  `POST /mcp` requests and a config flag that promised JSON responses. A
+  real MCP client also sends a `GET` for an event stream; the SDK answered
+  it with a stream that never ends, the Lambda adapter waited for the end,
+  and the process exited mid-request with no log line — on every session,
+  from the first deploy. The protocol tests did run a real client, but
+  wired straight to the handler, skipping the one layer that could not
+  stream. The list of requests a server must survive comes from running
+  its client through the deployed path: see
+  `apps/api/tests/lambda-mcp.test.ts`.
 - **Centralizing a contract: enumerate what it contains, not just its
   top-level fields.** Three bugs in one week shared this shape — shared
   machinery covered the obvious strings while something one level down
