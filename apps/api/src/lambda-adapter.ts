@@ -54,6 +54,16 @@ export function toRequest(event: GatewayEvent): Request {
   return new Request(url, { method, headers, body });
 }
 
+const jsonError = (statusCode: number, error: string): GatewayResult => ({
+  statusCode,
+  headers: {
+    "content-type": "application/json; charset=utf-8",
+    "access-control-allow-origin": "*",
+  },
+  body: JSON.stringify({ error }, null, 2),
+  isBase64Encoded: false,
+});
+
 /** Text goes through as text; base64 would cost a third of the 6 MB budget. */
 const TEXT_TYPE = /^(text\/|application\/json|image\/svg\+xml)/;
 
@@ -63,7 +73,15 @@ export async function toResult(response: Response): Promise<GatewayResult> {
     headers[name] = value;
   });
 
-  const isText = TEXT_TYPE.test(response.headers.get("content-type") ?? "");
+  const type = response.headers.get("content-type") ?? "";
+  // An event stream has no end to wait for, and this host cannot send a
+  // response it has not finished. Refuse it rather than read it.
+  if (type.startsWith("text/event-stream")) {
+    await response.body?.cancel();
+    return jsonError(501, "this host cannot serve a streamed response");
+  }
+
+  const isText = TEXT_TYPE.test(type);
   const result: GatewayResult = {
     statusCode: response.status,
     headers,
@@ -78,15 +96,7 @@ export async function toResult(response: Response): Promise<GatewayResult> {
     result.body.length > MAX_RESULT_BYTES / 4 &&
     new TextEncoder().encode(JSON.stringify(result)).byteLength > MAX_RESULT_BYTES
   )
-    return {
-      statusCode: 413,
-      headers: {
-        "content-type": "application/json; charset=utf-8",
-        "access-control-allow-origin": "*",
-      },
-      body: JSON.stringify({ error: RESPONSE_TOO_LARGE }, null, 2),
-      isBase64Encoded: false,
-    };
+    return jsonError(413, RESPONSE_TOO_LARGE);
 
   return result;
 }
