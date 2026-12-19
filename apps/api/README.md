@@ -42,6 +42,10 @@ curl -X POST --data-binary @plan.dxf "https://aspicio-api.frontsail.app/render?f
 - `src` must be http(s); loopback, private-range IPv4, and IPv6
   local/unique-local addresses are refused — **on every redirect hop**
   (redirects are followed manually, max 5)
+- A host is local by what its name **resolves to**, not only by how it is
+  written: every resolved address is checked, and the connection goes to
+  an address that was checked (`src/pinned-fetch.ts`), so a public name
+  that points at `127.0.0.1` is refused like `127.0.0.1` itself
 - 8 MB cap on a fetched `src` (checked against `content-length` before
   buffering, and again after), 10 s fetch timeout
 - 4 MB cap on a drawing sent as the request body: the hosting platform

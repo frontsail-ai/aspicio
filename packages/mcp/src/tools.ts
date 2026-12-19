@@ -10,6 +10,13 @@ import {
 import { dxfParser } from "@aspicio/core/dxf";
 import { pdfParser } from "@aspicio/core/pdf";
 import { Resvg } from "@resvg/resvg-js";
+import {
+  type FetchUrl,
+  isPrivateHost,
+  isRefusedAddress,
+  pinnedFetch,
+  REFUSED_ADDRESS,
+} from "./fetch-guard.ts";
 
 const DEFAULT_BG = "#16181d";
 const DEFAULT_WIDTH = 1200;
@@ -17,47 +24,23 @@ const MAX_BYTES = 8 * 1024 * 1024; // cap fetched DXF payloads at 8 MB
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
-/**
- * Best-effort block of loopback / link-local / private hosts. An MCP tool is
- * driven by a model that may be acting on untrusted input, so "describe the
- * drawing at http://169.254.169.254/…" must not turn this server into a
- * LAN/localhost probe. Mirrors apps/api's guard — consolidating both into a
- * shared core helper is a noted follow-up.
- */
-export function isPrivateHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (h === "localhost" || h.endsWith(".localhost") || h === "0.0.0.0") return true;
-  if (h.includes(":")) {
-    return h.startsWith("::") || /^(fc|fd)/.test(h) || /^fe[89ab]/.test(h) || /^0+:/.test(h);
-  }
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
-  if (!m) return false;
-  const a = Number(m[1]);
-  const b = Number(m[2]);
-  return (
-    a === 127 ||
-    a === 10 ||
-    a === 0 ||
-    (a === 192 && b === 168) ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31)
-  );
-}
-
 function validateUrl(src: string, base?: URL): URL {
   const url = base ? new URL(src, base) : new URL(src);
   if (url.protocol !== "http:" && url.protocol !== "https:")
     throw new Error("only http(s) URLs can be fetched");
-  if (isPrivateHost(url.hostname))
-    throw new Error("refusing to fetch a private or loopback address");
+  if (isPrivateHost(url.hostname)) throw new Error(REFUSED_ADDRESS);
   return url;
 }
 
-async function fetchDrawing(src: string): Promise<Uint8Array> {
+async function fetchDrawing(src: string, fetchUrl: FetchUrl): Promise<Uint8Array> {
   let url = validateUrl(src);
   // Follow redirects manually so every hop passes the private-host guard.
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const res = await fetch(url.toString(), { redirect: "manual" });
+    // The connector checks the address the name resolves to; a name that
+    // resolves locally gets the same answer as a local address written out.
+    const res = await fetchUrl(url.toString(), { redirect: "manual" }).catch((err: unknown) => {
+      throw isRefusedAddress(err) ? new Error(REFUSED_ADDRESS) : err;
+    });
     if (REDIRECT_STATUSES.has(res.status)) {
       const location = res.headers.get("location");
       if (!location) throw new Error(`redirect from ${url.href} without a location`);
@@ -75,12 +58,16 @@ async function fetchDrawing(src: string): Promise<Uint8Array> {
 }
 
 /**
- * Resolve a `source` to DXF bytes. Accepts an http(s) URL (fetched with a
- * private-host guard), a local file path (read), or inline DXF text.
+ * Resolve a `source` to DXF bytes. Accepts an http(s) URL (fetched through
+ * the SSRF guard, fetch-guard.ts), a local file path (read), or inline DXF
+ * text. `fetchUrl` is the connector; tests pass their own.
  */
-export async function loadDrawing(source: string): Promise<Uint8Array> {
+export async function loadDrawing(
+  source: string,
+  fetchUrl: FetchUrl = pinnedFetch,
+): Promise<Uint8Array> {
   const s = source.trim();
-  if (/^https?:\/\//i.test(s)) return fetchDrawing(s);
+  if (/^https?:\/\//i.test(s)) return fetchDrawing(s, fetchUrl);
   // A path is a single short line; check the filesystem before any content
   // heuristics so real paths win even when they contain words like SECTION.
   if (!source.includes("\n") && s.length < 4096) {

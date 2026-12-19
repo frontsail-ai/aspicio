@@ -10,6 +10,7 @@ import type { ToolFormat } from "@aspicio/agent-tools";
 import { ENDPOINTS, otherFormat, PARSERS, phraseFor, routeOf } from "./endpoints.ts";
 import type { Kind } from "./endpoints.ts";
 import { fetchDrawing, HttpError, MAX_UPLOAD_BYTES } from "./fetch.ts";
+import type { FetchUrl } from "./fetch.ts";
 import { handleMcp } from "./mcp.ts";
 import { openapiDocument } from "./openapi.ts";
 
@@ -91,7 +92,12 @@ const NO_SOURCE = "provide `?src=<url>` or POST the DXF as the body";
 const UNREADABLE = "could not process the DXF";
 
 /** Resolve the drawing's bytes from a GET `?src=` URL or a POST request body. */
-async function resolveDrawing(req: Request, url: URL, format: ToolFormat): Promise<Uint8Array> {
+async function resolveDrawing(
+  req: Request,
+  url: URL,
+  format: ToolFormat,
+  fetchUrl?: FetchUrl,
+): Promise<Uint8Array> {
   if (req.method === "POST") {
     // An upload has its own, lower cap (see MAX_UPLOAD_BYTES): the answer
     // names the way around it, because a caller holding a 6 MB file has one.
@@ -105,7 +111,7 @@ async function resolveDrawing(req: Request, url: URL, format: ToolFormat): Promi
   }
   const src = url.searchParams.get("src");
   if (!src) throw new HttpError(400, phraseFor(format, NO_SOURCE));
-  return fetchDrawing(src, phraseFor(format, TOO_LARGE));
+  return fetchDrawing(src, phraseFor(format, TOO_LARGE), fetchUrl);
 }
 
 /**
@@ -174,6 +180,8 @@ export async function handleRequest(
   renderPng: RenderPng,
   checkRateLimit?: CheckRateLimit,
   widgetHtml?: string,
+  /** How `src` URLs are fetched; see `FetchUrl`. Absent = the platform's. */
+  fetchUrl?: FetchUrl,
 ): Promise<Response> {
   const url = new URL(req.url);
   // The endpoint's format, once routed: it words the catch-all 422 below.
@@ -217,12 +225,12 @@ export async function handleRequest(
       case "/mcp":
         // Remote MCP (Streamable HTTP, stateless) — the connector endpoint
         // for Claude.ai and other web clients.
-        return await handleMcp(req, renderPng, widgetHtml);
+        return await handleMcp(req, renderPng, widgetHtml, fetchUrl);
     }
     const route = routeOf(url.pathname);
     if (!route) return json({ error: "not found" }, 404);
     format = route.format;
-    const bytes = await resolveDrawing(req, url, route.format);
+    const bytes = await resolveDrawing(req, url, route.format, fetchUrl);
     // `await` matters: without it a rejection inside the handler would escape
     // this try/catch and surface as an unhandled 500.
     return route.kind === "describe"

@@ -57,7 +57,9 @@ larger one, up to the cap of AGT-4.
 `src` fetches refuse loopback/private/link-local hosts (IPv4 and IPv6),
 revalidate every redirect hop (bounded hop count), cap payloads at 8 MB —
 checked against the declared length before buffering — and time out (see
-INV-5). The DXF endpoints are rate-limited per client IP; the health and
+INV-5). A host is judged by the address its name resolves to as well as by
+how it is written: a public name that points at a local address is refused
+like the address itself, with the same message. The DXF endpoints are rate-limited per client IP; the health and
 index endpoints stay exempt. The limit is counted per server instance, so
 with several instances running the effective ceiling is a small multiple
 of the stated rate.

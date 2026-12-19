@@ -34,7 +34,10 @@ per animation frame.
 
 Any surface that fetches a caller-supplied URL (HTTP API, MCP) refuses
 loopback/private/link-local hosts — revalidated on every redirect hop — and
-enforces a payload size cap and timeout.
+enforces a payload size cap and timeout. A host is local by what its name
+resolves to, not only by how it is written: every resolved address is
+checked, one local answer refuses the name, and the connection is made to
+an address that was checked, never to a second resolution.
 
 ### INV-6: New entity types extend via the handler registry
 

@@ -30,6 +30,7 @@ import { toBase64 } from "./base64.ts";
 import { ENDPOINTS, otherFormat, PARSERS } from "./endpoints.ts";
 import type { Kind } from "./endpoints.ts";
 import { fetchDrawing } from "./fetch.ts";
+import type { FetchUrl } from "./fetch.ts";
 import type { RenderPng } from "./handler.ts";
 
 const DEFAULT_BG = "#16181d";
@@ -44,9 +45,9 @@ const SOURCE_DESC = sourceDescription({ paths: false });
  * binary and the failure would surface from deep in the object layer, telling
  * the caller nothing about what they actually got wrong.
  */
-async function loadDrawing(source: string): Promise<Uint8Array> {
+async function loadDrawing(source: string, fetchUrl?: FetchUrl): Promise<Uint8Array> {
   const s = source.trim();
-  if (/^https?:\/\//i.test(s)) return fetchDrawing(s);
+  if (/^https?:\/\//i.test(s)) return fetchDrawing(s, undefined, fetchUrl);
   if (s.startsWith("%PDF-")) throw new Error(INLINE_PDF_REFUSAL);
   return new TextEncoder().encode(source);
 }
@@ -97,7 +98,12 @@ async function parseFor(
   }
 }
 
-function createServer(renderPng: RenderPng, widgetHtml?: string, origin = ""): McpServer {
+function createServer(
+  renderPng: RenderPng,
+  widgetHtml?: string,
+  origin = "",
+  fetchUrl?: FetchUrl,
+): McpServer {
   const server = new McpServer(
     // The hosted API deploys from master, not from release tags; the honest
     // version is the registry-pinned one in server.json (bumped pre-tag),
@@ -155,7 +161,7 @@ function createServer(renderPng: RenderPng, widgetHtml?: string, origin = ""): M
           outputSchema: DRAWING_SUMMARY_SHAPE,
         },
         async ({ source, space }) => {
-          const doc = await parseFor(parsers, await loadDrawing(source), "describe");
+          const doc = await parseFor(parsers, await loadDrawing(source, fetchUrl), "describe");
           const summary = describeDrawing(doc, { space });
           return {
             content: [{ type: "text", text: JSON.stringify(summary, null, 2) }],
@@ -177,7 +183,7 @@ function createServer(renderPng: RenderPng, widgetHtml?: string, origin = ""): M
           },
         },
         async ({ source, width, space }) => {
-          const doc = await parseFor(parsers, await loadDrawing(source), "render");
+          const doc = await parseFor(parsers, await loadDrawing(source, fetchUrl), "render");
           const svg = tessellationToSvg(tessellateSpace(doc, space), undefined, {
             background: DEFAULT_BG,
             // Paper under a bounded page, matching the canvas (VIEW-12, VIEW-17).
@@ -241,7 +247,7 @@ function createServer(renderPng: RenderPng, widgetHtml?: string, origin = ""): M
       _meta: { ui: { resourceUri: VIEWER_RESOURCE_URI } },
     },
     async ({ source, allow_file_open }: { source: string; allow_file_open?: boolean }) => {
-      const bytes = await loadDrawing(source);
+      const bytes = await loadDrawing(source, fetchUrl);
       const doc = await parseWith(PARSERS.doc, bytes);
       const summary = describeDrawing(doc);
       const allowFilePicker = allow_file_open === true;
@@ -301,7 +307,7 @@ function createServer(renderPng: RenderPng, widgetHtml?: string, origin = ""): M
       _meta: { ui: { resourceUri: VIEWER_RESOURCE_URI, visibility: ["app"] } },
     },
     async ({ source, offset, length }: { source: string; offset?: number; length?: number }) => {
-      const bytes = await loadDrawing(source);
+      const bytes = await loadDrawing(source, fetchUrl);
       const start = offset ?? 0;
       const slice =
         offset === undefined && length === undefined
@@ -331,6 +337,7 @@ export async function handleMcp(
   req: Request,
   renderPng: RenderPng,
   widgetHtml?: string,
+  fetchUrl?: FetchUrl,
 ): Promise<Response> {
   // GET asks for the protocol's optional server-to-client event stream. This
   // server is stateless — each request gets a fresh server — so it never has
@@ -357,7 +364,7 @@ export async function handleMcp(
       },
     );
 
-  const server = createServer(renderPng, widgetHtml, new URL(req.url).origin);
+  const server = createServer(renderPng, widgetHtml, new URL(req.url).origin, fetchUrl);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
