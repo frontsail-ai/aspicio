@@ -47,8 +47,9 @@ declare global {
 
 /**
  * Whether the real tag may load. Deliberately an exact match rather than a
- * suffix test: `aspicio.frontsail.app.evil.com` must not qualify, and Vercel
- * preview aliases (`*.vercel.app`) must stay silent.
+ * suffix test: `aspicio.frontsail.app.evil.com` must not qualify, and any
+ * other host that serves the same build (the CDN's own `*.cloudfront.net`
+ * name) must stay silent.
  */
 export function tagEnabled(hostname: string): boolean {
   return hostname === ANALYTICS_HOST;

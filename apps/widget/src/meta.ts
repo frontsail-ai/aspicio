@@ -1,5 +1,5 @@
 /**
- * The wire contract between the api Worker's `view_dxf` tool and this widget
+ * The wire contract between the API's `view_dxf` tool and this widget
  * (AGT-14). The server imports this module via `@aspicio/widget/meta`, so the
  * two sides cannot drift.
  *
