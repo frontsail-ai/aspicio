@@ -26,7 +26,8 @@ export type RenderPng = (svg: string, width: number) => Promise<Uint8Array>;
  * Rate check for the request being handled: true = allowed. Injected, and the
  * entry point owns the client's identity — only the runtime knows which
  * source of the caller's address can be trusted (lambda.ts takes it from the
- * gateway's connection data, never from a header the client could set).
+ * gateway's connection data, or from the CDN edge once a key proves the
+ * request came through it — never from a header the client could set).
  */
 export type CheckRateLimit = () => Promise<boolean>;
 

@@ -4,6 +4,8 @@
 //
 // The infrastructure is not in this repo: the function, the gateway and the
 // domain are Terraform in frontsail-apps (infra/catchall/aspicio-api.tf).
+// A CDN edge may sit in front of the gateway; edge.ts decides, per request,
+// whether it did and whose word on the caller's address to take.
 // Two platform limits shape what this entry can do, and lambda-adapter.ts
 // and handler.ts each own one: a response over 6 MB is refused (answered
 // here as a 413), and a request over 6 MB never arrives (hence the 4 MB
@@ -15,7 +17,14 @@
 import { Resvg } from "@resvg/resvg-js";
 import widgetHtml from "../../widget/dist/widget.html?raw";
 import { handleRequest, type RenderPng } from "./handler.ts";
-import { type GatewayEvent, type GatewayResult, toRequest, toResult } from "./lambda-adapter.ts";
+import { edgeConfig, identifyCaller } from "./edge.ts";
+import {
+  type GatewayEvent,
+  type GatewayResult,
+  toRefusal,
+  toRequest,
+  toResult,
+} from "./lambda-adapter.ts";
 import { pinnedFetch } from "./pinned-fetch.ts";
 import { createRateLimiter } from "./rate-limit.ts";
 
@@ -26,12 +35,24 @@ const renderPng: RenderPng = async (svg, width) =>
 // (AGT-4). Module scope: one limiter for the life of the function instance.
 const limiter = createRateLimiter({ limit: 60, windowMs: 60_000 });
 
+// Unset on a function that callers reach directly; set by Terraform once the
+// CDN edge is in front (edge.ts).
+const edge = edgeConfig(process.env);
+
 export async function handler(event: GatewayEvent): Promise<GatewayResult> {
-  // Set by the gateway from the connection, not from a header: a client
-  // cannot forge it.
-  const client = event.requestContext.http.sourceIp;
+  // The client's address comes from the gateway's connection data, or from
+  // the edge when its key proves the request passed through it — never from
+  // a header a caller could set (edge.ts).
+  const caller = identifyCaller(event, edge);
+  if (caller.kind === "refused" || caller.kind === "misconfigured") {
+    // Fixed text, nothing of the request: it is the only signal that the
+    // edge and this function disagree.
+    if (caller.kind === "misconfigured") console.error(`edge: ${caller.reason}`);
+    return toRefusal(caller)!;
+  }
+  const { client, host } = caller;
   const response = await handleRequest(
-    toRequest(event),
+    toRequest(event, host),
     renderPng,
     async () => limiter.allow(client),
     widgetHtml,
