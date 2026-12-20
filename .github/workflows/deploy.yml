@@ -12,9 +12,14 @@
 #
 # One-time setup: copy `terraform output aspicio` from that stack into this
 # repo's variables — AWS_DEPLOY_ROLE_ARN, AWS_BUCKET, AWS_DISTRIBUTION_ID,
-# AWS_API_FUNCTION. Until they exist this workflow skips itself. No secret is
-# involved: the job trades a GitHub OIDC token for short-lived credentials,
-# and the role trusts this repo's master branch only.
+# AWS_API_FUNCTION. Until they exist this workflow skips itself. No
+# credential is stored: the job trades a GitHub OIDC token for short-lived
+# credentials, and the role trusts this repo's master branch only.
+#
+# One secret, API_GATEWAY_URL, holds an address and not a credential: the
+# gateway's own URL (`API_DEFAULT_URL` in the same output). The API smoke
+# calls it to check that the function refuses a caller that skips the edge.
+# It is a secret so that the address stays out of this repo's public logs.
 #
 # There are no preview deploys: a pull request is verified by CI (ci.yml),
 # which runs the e2e suites against the production build.
@@ -166,6 +171,8 @@ jobs:
       # unit test here can stand in for.
       - name: Smoke test (api)
         if: matrix.target == 'api'
+        env:
+          GATEWAY_URL: ${{ secrets.API_GATEWAY_URL }}
         run: |
           URL="https://aspicio-api.frontsail.app"
           PNG="89504e470d0a1a0a"
@@ -189,4 +196,17 @@ jobs:
           curl -sf -X POST "$URL/render-pdf" -H "content-type: application/pdf" \
             --data-binary @apps/demo/public/sample.pdf -o pdf.png
           test "$(head -c 8 pdf.png | xxd -p)" = "$PNG"
+          # A caller that skips the edge must be refused. The edge is what
+          # caps the API's cost, and a setting on the function is all that
+          # closes the gateway's own address. If that setting is lost, the
+          # API keeps working and only this line notices.
+          if [ -z "$GATEWAY_URL" ]; then
+            echo "The API_GATEWAY_URL secret is not set."
+            exit 1
+          fi
+          STATUS=$(curl -s -o /dev/null -w '%{http_code}' "$GATEWAY_URL/health")
+          if [ "$STATUS" != "403" ]; then
+            echo "A direct call to the gateway answered $STATUS, expected 403."
+            exit 1
+          fi
           echo "API smoke passed."
