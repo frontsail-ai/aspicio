@@ -79,7 +79,7 @@ export function renderLink(
   return `${origin}${ENDPOINTS.render[format]}?src=${encodeURIComponent(s)}&width=${width}${query}`;
 }
 
-/** Build the same describe/render tools as the local server, Worker-flavored,
+/** Build the same describe/render tools as the local server, for the hosted API,
  * plus the MCP Apps viewer (AGT-14). `widgetHtml` is the built widget bundle;
  * tests inject a stub so they never depend on the widget build. */
 async function parseFor(
@@ -329,8 +329,8 @@ function createServer(
 
 /**
  * Handle one Streamable-HTTP MCP request, statelessly: each request gets a
- * fresh server + transport pair (no session affinity — correct for a Worker,
- * where any isolate may serve any request). JSON responses are enabled so
+ * fresh server + transport pair (no session affinity — correct for a Lambda
+ * function, where any instance may serve any request). JSON responses are enabled so
  * plain request/response clients need no SSE.
  */
 export async function handleMcp(

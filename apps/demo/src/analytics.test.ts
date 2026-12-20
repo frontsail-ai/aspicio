@@ -19,15 +19,10 @@ test("only the exact production host reports", () => {
   expect(tagEnabled(ANALYTICS_HOST)).toBe(true);
 });
 
-test("dev, CI and preview hosts stay silent", () => {
-  // The e2e suites run on localhost and 127.0.0.1; Vercel previews and branch
-  // aliases must not pollute the property either.
-  for (const host of [
-    "localhost",
-    "127.0.0.1",
-    "aspicio-demo.vercel.app",
-    "aspicio-demo-git-branch.vercel.app",
-  ]) {
+test("dev, CI and the CDN's own host stay silent", () => {
+  // The e2e suites run on localhost and 127.0.0.1. The CDN also serves the
+  // same build under its own name, which must not pollute the property.
+  for (const host of ["localhost", "127.0.0.1", "d111111abcdef8.cloudfront.net"]) {
     expect(tagEnabled(host)).toBe(false);
   }
 });

@@ -24,7 +24,7 @@ MCP server, and installable skills/plugins. Live demo:
 Everything up to WebGL is headless (browser/Node/Workers). Core is
 framework-free; embed UI lives once in the Lit web components
 (`packages/elements`), with `packages/react`, `packages/vue`, and
-`packages/svelte` as thin veneers over them; the API Worker and MCP
+`packages/svelte` as thin veneers over them; the hosted API and the MCP
 server expose the same pipeline to agents.
 Details: [docs/architecture.md](docs/architecture.md).
 
@@ -45,7 +45,7 @@ packages/mcp      stdio MCP server (the six describe_*/render_* tools)
 packages/agent-tools  the tool table both MCP surfaces implement (private)
 apps/demo         standalone demo + main Playwright e2e suite
 apps/api          hosted drawing API: /describe, /render, the PDF/doc pairs, /mcp
-apps/widget       MCP Apps in-chat viewer widget, served by the api Worker
+apps/widget       MCP Apps in-chat viewer widget, served by the api server
 apps/react-example  real React embed integration + its e2e suite
 apps/elements-example  plain-HTML embed integration + its e2e suite
 apps/vue-example  real Vue embed integration + its e2e suite

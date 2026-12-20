@@ -75,7 +75,7 @@ test("the pull config loads the drawing through chunked load_dxf_for_viewer", as
 
 // AGT-14: the in-chat viewer opens vector PDF too. The fake host delivers PDF
 // bytes through the same _meta path a real one would, so this proves the
-// widget's own parser wiring rather than the Worker's.
+// widget's own parser wiring rather than the API's.
 test("the PDF config renders the PDF's vector content in the widget", async ({ page }) => {
   await open(page, "inline-pdf");
   await expect(widget(page).locator("canvas")).toBeVisible();
