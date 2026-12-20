@@ -59,7 +59,8 @@ curl -X POST --data-binary @plan.dxf "https://aspicio-api.frontsail.app/render?f
 - The drawing endpoints and `/mcp` are rate-limited per client IP
   (60/min, counted per function instance); `/health` and `/` stay exempt.
   The gateway in front also throttles the API as a whole and answers 429
-  itself, with its own body
+  itself, with its own body. A firewall at the CDN edge blocks an address
+  that floods the API, with a 403 page of its own
 - Errors are JSON with meaningful statuses: 400 (bad input), 413 (too
   large), 422 (unparseable drawing), 429 (rate-limited), 502 (upstream fetch
   failed)
@@ -79,11 +80,13 @@ The request logic lives in `src/handler.ts`, pure except for an injected
 `RenderPng` and rate check. `src/lambda.ts` is the deployed entry: it wires
 the native resvg rasterizer, the built widget and the per-client limiter
 (`src/rate-limit.ts`), and `src/lambda-adapter.ts` translates API Gateway's
-events to and from the web `Request`/`Response` the handler speaks. CI
+events to and from the web `Request`/`Response` the handler speaks.
+`src/edge.ts` tells a request the CDN edge forwarded from one that reached
+the gateway directly, and takes the caller's address from the edge. CI
 deploys the prebuilt bundle to the Lambda function on every master push
 (`.github/workflows/deploy.yml`); production answers at
-https://aspicio-api.frontsail.app. The function, its gateway and their
-limits are Terraform in the private `frontsail-apps` repo.
+https://aspicio-api.frontsail.app. The function, its gateway, the CDN edge and
+their limits are Terraform in the private `frontsail-apps` repo.
 
 To run the packaged function locally the way Lambda runs it:
 

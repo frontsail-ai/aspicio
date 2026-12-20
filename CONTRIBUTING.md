@@ -69,7 +69,7 @@ deploy the demo and the drawing API to AWS (the canonical
 aspicio.frontsail.app / aspicio-api.frontsail.app hosts, smoke-tested
 post-deploy) ([deploy.yml](.github/workflows/deploy.yml)). There are no
 preview deploys: a PR is verified by CI alone. The hosting itself —
-buckets, CDN, the API's function and gateway, response headers — is
+buckets, CDN, the API's function, gateway and edge, response headers — is
 Terraform in the private `frontsail-apps` repo, so a change to the demo's
 response headers or to the API's limits is made there.
 
