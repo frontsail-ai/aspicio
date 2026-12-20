@@ -73,8 +73,9 @@ a problem with a DXF. Unknown routes are 404; a health endpoint reports ok.
 A response the hosting platform cannot carry (over 6 MB — in practice a
 very wide render of a dense drawing) is a 413 that says so and suggests a
 smaller width. An error raised by the platform in front of the API rather
-than by the API itself — its throttle's 429, a request too large to
-deliver, a timeout — carries the platform's own body, not this contract's.
+than by the API itself — its throttle's 429, a firewall block's 403, a
+request too large to deliver, a timeout — carries the platform's own body,
+not this contract's.
 
 ### AGT-12: The API self-describes via OpenAPI
 

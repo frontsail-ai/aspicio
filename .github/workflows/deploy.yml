@@ -2,11 +2,13 @@
 # checks the live hosts.
 #   demo  static files -> S3 bucket behind CloudFront   (aspicio.frontsail.app)
 #   api   one bundle   -> Lambda behind API Gateway     (aspicio-api.frontsail.app)
+#                         and a CDN edge in front of it
 #
 # The infrastructure is not in this repo. The bucket, the distribution, the
-# function, the gateway, the response headers and the role this job assumes
-# are Terraform in the frontsail-apps repo (infra/catchall/aspicio.tf and
-# aspicio-api.tf; docs/hosting.md there explains the platform).
+# function, the gateway, the API's CDN edge, the response headers and the
+# role this job assumes are Terraform in the frontsail-apps repo
+# (infra/catchall/aspicio.tf and aspicio-api.tf; docs/hosting.md there
+# explains the platform).
 #
 # One-time setup: copy `terraform output aspicio` from that stack into this
 # repo's variables — AWS_DEPLOY_ROLE_ARN, AWS_BUCKET, AWS_DISTRIBUTION_ID,
@@ -160,8 +162,8 @@ jobs:
           aws lambda wait function-updated --function-name "$FUNCTION"
 
       # The renders are the point: they run the real function, behind the
-      # real gateway, with the native rasterizer — the three things no unit
-      # test here can stand in for.
+      # real edge and gateway, with the native rasterizer — the things no
+      # unit test here can stand in for.
       - name: Smoke test (api)
         if: matrix.target == 'api'
         run: |

@@ -51,26 +51,27 @@ serverless runtimes alike. Only the WebGL renderer needs a browser.
 
 ## Tech choices
 
-| Choice                       | Reason                                                                                                                                                                                  |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Vite+ (`vp`) on bun          | One CLI for dev/build/test/lint/format; bun only as package manager/runtime backend                                                                                                     |
-| Three.js                     | Batched WebGL lines/fills without hand-rolled GL; tree-shakes acceptably for headless use (ear-clipping only)                                                                           |
-| dxf-parser + custom handlers | Battle-tested group-code parsing; HATCH/VIEWPORT and other gaps filled via our registry                                                                                                 |
-| Own PDF parser (no deps)     | A PDF reader is object/xref plumbing, not a format library: inflate is the platform's `DecompressionStream` and predictors are ~40 lines, so a dependency would cost more than it saves |
-| Lit (web components)         | One shadow-DOM implementation of the embed UI serves every framework; static styles ship as constructed stylesheets (CSSOM), so strict host CSPs can't strip them                       |
-| AWS (CloudFront, Lambda)     | Demo: static files behind a CDN. API: one Lambda behind an API Gateway. Terraform lives in frontsail-apps; CI deploys through an OIDC role and smoke-tests the live hosts               |
-| resvg                        | Fast native (Node) rasterizer; a WASM build exists for edge runtimes if one returns to the stack                                                                                        |
-| MCP (stdio, official SDK)    | Vendor-neutral agent protocol — one server serves Claude, Codex, Cursor; contract-tested against the wire protocol                                                                      |
-| MCP Apps (`ext-apps` SDK)    | The real viewer shipped as one self-contained in-chat widget from the api server — a single implementation for ChatGPT, Claude, and any spec host                                       |
+| Choice                       | Reason                                                                                                                                                                                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vite+ (`vp`) on bun          | One CLI for dev/build/test/lint/format; bun only as package manager/runtime backend                                                                                                                                  |
+| Three.js                     | Batched WebGL lines/fills without hand-rolled GL; tree-shakes acceptably for headless use (ear-clipping only)                                                                                                        |
+| dxf-parser + custom handlers | Battle-tested group-code parsing; HATCH/VIEWPORT and other gaps filled via our registry                                                                                                                              |
+| Own PDF parser (no deps)     | A PDF reader is object/xref plumbing, not a format library: inflate is the platform's `DecompressionStream` and predictors are ~40 lines, so a dependency would cost more than it saves                              |
+| Lit (web components)         | One shadow-DOM implementation of the embed UI serves every framework; static styles ship as constructed stylesheets (CSSOM), so strict host CSPs can't strip them                                                    |
+| AWS (CloudFront, Lambda)     | Demo: static files behind a CDN. API: one Lambda behind an API Gateway, with a CDN edge and its firewall in front. Terraform lives in frontsail-apps; CI deploys through an OIDC role and smoke-tests the live hosts |
+| resvg                        | Fast native (Node) rasterizer; a WASM build exists for edge runtimes if one returns to the stack                                                                                                                     |
+| MCP (stdio, official SDK)    | Vendor-neutral agent protocol — one server serves Claude, Codex, Cursor; contract-tested against the wire protocol                                                                                                   |
+| MCP Apps (`ext-apps` SDK)    | The real viewer shipped as one self-contained in-chat widget from the api server — a single implementation for ChatGPT, Claude, and any spec host                                                                    |
 
 ## Intentionally simple (for now)
 
 - No editing, no 3D.
 - UTF-8 only; pre-2007 ANSI code pages decode lossily.
-- The API's abuse perimeter is SSRF guards, size caps, and per-IP rate
-  limits — no auth. Per-IP is weak against IPv6 /64 rotation; keying on
-  the /64 prefix (or a global cap) is the known next step if abuse
-  materializes.
+- The API's abuse perimeter is SSRF guards, size caps, per-IP rate
+  limits, and a firewall at the CDN edge that blocks an address that
+  floods — no auth. The public host answers on IPv4 only, because per-IP
+  is weak against IPv6 /64 rotation; keying on the /64 prefix is the step
+  to take before turning IPv6 on.
 - Deep links cover the demo's bundled sample only (DEMO-7).
 
 ## Migration paths
