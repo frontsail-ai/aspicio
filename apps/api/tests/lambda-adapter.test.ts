@@ -43,6 +43,33 @@ test("a GET becomes a Request on the public host, query intact", async () => {
   expect(req.body).toBeNull();
 });
 
+test("behind the edge the Request is built on the public host, not the gateway's own", () => {
+  const forwarded = event({ rawPath: "/openapi.json" });
+  forwarded.requestContext.domainName = "abc123.execute-api.ca-central-1.amazonaws.com";
+  expect(toRequest(forwarded).url).toBe(
+    "https://abc123.execute-api.ca-central-1.amazonaws.com/openapi.json",
+  );
+  expect(toRequest(forwarded, "aspicio-api.frontsail.app").url).toBe(
+    "https://aspicio-api.frontsail.app/openapi.json",
+  );
+});
+
+test("the edge's own headers stop at the adapter and never reach the handler", () => {
+  const req = toRequest(
+    event({
+      headers: {
+        accept: "*/*",
+        "x-aspicio-edge-key": "the-key",
+        "x-aspicio-viewer": "198.51.100.7",
+        "cloudfront-viewer-country": "CA",
+        "CloudFront-Viewer-Address": "198.51.100.7:4711",
+        "x-custom": "kept",
+      },
+    }),
+  );
+  expect([...req.headers.keys()].sort()).toEqual(["accept", "x-custom"]);
+});
+
 test("a binary upload arrives base64-encoded and is decoded byte for byte", async () => {
   const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff, 0x80]);
   const req = toRequest(

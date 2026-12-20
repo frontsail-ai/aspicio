@@ -2,6 +2,7 @@
 // web-standard Request/Response the handler speaks. Pure, so it is unit
 // tested; lambda.ts adds the runtime pieces (native resvg, the widget).
 import { fromBase64, toBase64 } from "./base64.ts";
+import { type Caller, EDGE_KEY_HEADER, EDGE_VIEWER_HEADER } from "./edge.ts";
 
 /** The fields of a payload-2.0 event this adapter reads. */
 export interface GatewayEvent {
@@ -11,7 +12,10 @@ export interface GatewayEvent {
   body?: string;
   isBase64Encoded?: boolean;
   requestContext: {
-    /** The host the client called — the custom domain, when one is mapped. */
+    /**
+     * The host this request reached the gateway on: the custom domain for a
+     * direct call, the gateway's own name for one the edge forwarded.
+     */
     domainName: string;
     http: { method: string; sourceIp: string };
   };
@@ -34,14 +38,28 @@ export const MAX_RESULT_BYTES = 5_900_000;
 export const RESPONSE_TOO_LARGE =
   "the response exceeds the hosted API's 6 MB limit — for a render, request a smaller width";
 
-export function toRequest(event: GatewayEvent): Request {
+/**
+ * Headers that describe the hop, not the request: the two the edge stamps
+ * (edge.ts) and everything the CDN adds about the viewer. lambda.ts has read
+ * what it needs by now, and the handler has no business seeing a key.
+ */
+const isHopHeader = (name: string) =>
+  name === EDGE_KEY_HEADER || name === EDGE_VIEWER_HEADER || name.startsWith("cloudfront-");
+
+/**
+ * `host` is the host the caller used. It defaults to the gateway's own
+ * report, which is right for a direct call; behind the edge that report is
+ * the gateway's internal name, so lambda.ts passes the public one — the API
+ * builds its links and its OpenAPI `servers` entry from this URL.
+ */
+export function toRequest(event: GatewayEvent, host = event.requestContext.domainName): Request {
   const { method } = event.requestContext.http;
   const query = event.rawQueryString ? `?${event.rawQueryString}` : "";
-  const url = `https://${event.requestContext.domainName}${event.rawPath}${query}`;
+  const url = `https://${host}${event.rawPath}${query}`;
 
   const headers = new Headers();
   for (const [name, value] of Object.entries(event.headers ?? {}))
-    if (value !== undefined) headers.set(name, value);
+    if (value !== undefined && !isHopHeader(name.toLowerCase())) headers.set(name, value);
 
   // The gateway base64-encodes any body it does not consider text.
   const carriesBody = event.body !== undefined && method !== "GET" && method !== "HEAD";
@@ -54,7 +72,8 @@ export function toRequest(event: GatewayEvent): Request {
   return new Request(url, { method, headers, body });
 }
 
-const jsonError = (statusCode: number, error: string): GatewayResult => ({
+/** An error the adapter answers itself, in the API's error shape (AGT-5). */
+export const jsonError = (statusCode: number, error: string): GatewayResult => ({
   statusCode,
   headers: {
     "content-type": "application/json; charset=utf-8",
@@ -63,6 +82,22 @@ const jsonError = (statusCode: number, error: string): GatewayResult => ({
   body: JSON.stringify({ error }, null, 2),
   isBase64Encoded: false,
 });
+
+/**
+ * The answer for a caller edge.ts turned away, or undefined for one it let
+ * through. A misconfiguration is ours, so it says nothing about itself.
+ */
+export function toRefusal(caller: Caller): GatewayResult | undefined {
+  if (caller.kind === "refused")
+    return jsonError(
+      403,
+      caller.publicHost
+        ? `this API answers at https://${caller.publicHost} only`
+        : "this API answers at its public host only",
+    );
+  if (caller.kind === "misconfigured") return jsonError(500, "the service is misconfigured");
+  return undefined;
+}
 
 /** Text goes through as text; base64 would cost a third of the 6 MB budget. */
 const TEXT_TYPE = /^(text\/|application\/json|image\/svg\+xml)/;
