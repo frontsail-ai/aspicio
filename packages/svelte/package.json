@@ -48,10 +48,10 @@
     "@aspicio/elements": "workspace:^"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "happy-dom": "^21.0.4",
-    "svelte": "^5.58.1",
-    "typescript": "^7.0.2",
+    "svelte": "^5.61.1",
+    "typescript": "^7.1.2",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },
