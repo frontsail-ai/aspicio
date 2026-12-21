@@ -17,8 +17,8 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "typescript": "^7.0.2",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }

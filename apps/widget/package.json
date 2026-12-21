@@ -12,12 +12,12 @@
   },
   "dependencies": {
     "@aspicio/core": "workspace:*",
-    "@modelcontextprotocol/ext-apps": "^2.0.4",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "typescript": "~7.0.2",
+    "typescript": "~7.1.2",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }
